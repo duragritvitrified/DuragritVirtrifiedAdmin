@@ -9,7 +9,10 @@ import {
   exportThermal40x40SvgSheet,
   exportThermalZplStream,
   exportSerializedBatchManifestCsv,
+  isNewBlueStickerBatch,
+  formatStickerBatchLabel,
 } from '../../utils/thermalPrintExport';
+import qrStickerTemplateUrl from '../../assets/qr-sticker-template.jpg';
 import {
   QrCode, ShieldCheck, Download, Printer,
   Copy, Check, Lock, RefreshCw, X, Info, Plus, Trash2,
@@ -42,14 +45,14 @@ function createSimpleQRSvg() {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-function TokenQrPreview({ url, fallbackSvg }) {
+function TokenQrPreview({ url, fallbackSvg, className = 'w-16 h-16' }) {
   const [svgData, setSvgData] = useState('');
 
   useEffect(() => {
     let active = true;
     const qrLib = QRCode?.default || QRCode;
     if (qrLib && typeof qrLib.toString === 'function') {
-      qrLib.toString(url, { type: 'svg', margin: 0, width: 72 })
+      qrLib.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', width: 96 })
         .then((res) => { if (active) setSvgData(res); })
         .catch(() => {});
     }
@@ -59,12 +62,12 @@ function TokenQrPreview({ url, fallbackSvg }) {
   if (svgData) {
     return (
       <div
-        className="w-16 h-16 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+        className={`${className} flex items-center justify-center bg-white [&>svg]:w-full [&>svg]:h-full`}
         dangerouslySetInnerHTML={{ __html: svgData }}
       />
     );
   }
-  return <img src={fallbackSvg} alt="QR" className="w-16 h-16" />;
+  return <img src={fallbackSvg} alt="QR" className={`${className} object-contain`} />;
 }
 
 export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
@@ -269,6 +272,7 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
         rewardPoints: ptNum,
         validityPeriod,
         createdAt: new Date().toISOString(),
+        stickerTemplate: 'v2-blue-10pt',
         tokens: tokensList,
         escrowVaultValue: qtyNum * cbNum,
         status: 'Active',
@@ -285,6 +289,9 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
 
   const buildBatchExportMeta = (batch) => ({
     batchId: batch.batchId || 'DG-BATCH',
+    lotNumber: batch.lotNumber,
+    createdAt: batch.createdAt,
+    stickerTemplate: batch.stickerTemplate,
     skuCode: batch.skuCode || selectedSku?.skuCode || 'SKU',
     productName: batch.productName || selectedSku?.name || 'DuraGrit Product',
     batchPrefix: batch.prefix || batchPrefix,
@@ -1515,30 +1522,68 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
                     No stickers found matching "{stickerSearch}".
                   </div>
                 ) : (
-                  displayedTokens.map((t, i) => (
-                    <div
-                      key={t.serialKey + i}
-                      onClick={() => copySerial(t.serialKey)}
-                      className="bg-white p-2 rounded-xl border border-stone-300 hover:border-[#C84826] shadow-xs hover:shadow-md flex flex-col items-center text-center justify-between cursor-pointer transition select-none group"
-                      title="Click to copy serial key"
-                    >
-                      <div className="w-full bg-[#C84826] text-white text-[7px] font-black uppercase py-0.5 rounded tracking-tight">
-                        DURAGRIT
+                  displayedTokens.map((t, i) => {
+                    const useBlue = isNewBlueStickerBatch(printStickersModal);
+                    if (useBlue) {
+                      const labelTxt = formatStickerBatchLabel(printStickersModal);
+                      return (
+                        <div
+                          key={t.serialKey + i}
+                          onClick={() => copySerial(t.serialKey)}
+                          className="relative aspect-square rounded-xl border border-stone-300 hover:border-[#0A3A9E] shadow-xs hover:shadow-md overflow-hidden cursor-pointer transition select-none group bg-white"
+                          title={`Click to copy serial: ${t.serialKey}`}
+                        >
+                          <img
+                            src={qrStickerTemplateUrl}
+                            alt="DuraGrit QR Sticker"
+                            className="w-full h-full object-cover pointer-events-none"
+                          />
+                          <div
+                            className="absolute flex items-center justify-center bg-white"
+                            style={{ left: '55.2%', top: '33.5%', width: '32.6%', height: '32.6%' }}
+                          >
+                            <TokenQrPreview
+                              url={t.qrPayloadUrl || `https://verify.duragritvitrified.com/qr/${t.serialKey}`}
+                              fallbackSvg={liveQrDataUrl}
+                              className="w-full h-full"
+                            />
+                          </div>
+                          <div
+                            className="absolute inset-x-[4%] flex items-center justify-center text-center pointer-events-none"
+                            style={{ top: '73.2%', height: '6.8%' }}
+                          >
+                            <span className="text-[6.5px] sm:text-[7px] font-bold text-[#0F192A] truncate leading-none px-0.5">
+                              {labelTxt}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        key={t.serialKey + i}
+                        onClick={() => copySerial(t.serialKey)}
+                        className="bg-white p-2 rounded-xl border border-stone-300 hover:border-[#C84826] shadow-xs hover:shadow-md flex flex-col items-center text-center justify-between cursor-pointer transition select-none group"
+                        title="Click to copy serial key"
+                      >
+                        <div className="w-full bg-[#C84826] text-white text-[7px] font-black uppercase py-0.5 rounded tracking-tight">
+                          DURAGRIT
+                        </div>
+                        <div className="my-1 flex items-center justify-center">
+                          <TokenQrPreview
+                            url={t.qrPayloadUrl || `https://verify.duragritvitrified.com/qr/${t.serialKey}`}
+                            fallbackSvg={liveQrDataUrl}
+                          />
+                        </div>
+                        <span className="text-[7.5px] font-mono font-bold text-[#1C1917] block truncate max-w-full pb-0.5 group-hover:text-[#C84826]">
+                          {t.serialKey}
+                        </span>
+                        <span className="text-[7px] font-mono text-emerald-700 font-bold">
+                          VERIFIED
+                        </span>
                       </div>
-                      <div className="my-1 flex items-center justify-center">
-                        <TokenQrPreview
-                          url={t.qrPayloadUrl || `https://verify.duragritvitrified.com/qr/${t.serialKey}`}
-                          fallbackSvg={liveQrDataUrl}
-                        />
-                      </div>
-                      <span className="text-[7.5px] font-mono font-bold text-[#1C1917] block truncate max-w-full pb-0.5 group-hover:text-[#C84826]">
-                        {t.serialKey}
-                      </span>
-                      <span className="text-[7px] font-mono text-emerald-700 font-bold">
-                        VERIFIED
-                      </span>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 

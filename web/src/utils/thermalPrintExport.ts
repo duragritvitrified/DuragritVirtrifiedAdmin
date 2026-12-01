@@ -1,6 +1,40 @@
 import CryptoJS from 'crypto-js';
 import QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
+import qrStickerTemplateUrl from '../assets/qr-sticker-template.jpg';
+
+let cachedTemplateDataUrl: string | null = null;
+async function getStickerTemplateDataUrl(): Promise<string | null> {
+  if (cachedTemplateDataUrl) return cachedTemplateDataUrl;
+  try {
+    const res = await fetch(qrStickerTemplateUrl);
+    const blob = await res.blob();
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    if (dataUrl) cachedTemplateDataUrl = dataUrl;
+    return cachedTemplateDataUrl;
+  } catch {
+    return null;
+  }
+}
+
+export function isNewBlueStickerBatch(batchOrMeta: any): boolean {
+  if (!batchOrMeta) return false;
+  if (batchOrMeta.stickerTemplate === 'v2-blue-10pt') return true;
+  const created = String(batchOrMeta.createdAt || '');
+  return created >= '2026-12-01T14:15:00';
+}
+
+export function formatStickerBatchLabel(meta: any): string {
+  const prod = String(meta?.productName || meta?.skuCode || 'DuraGrit Product').trim();
+  const rawBatch = String(meta?.lotNumber || meta?.batchId || '').replace(/[^a-zA-Z0-9]/g, '');
+  const last4 = rawBatch.slice(-4) || '0000';
+  return `${prod} | BATCH: #${last4}`;
+}
 
 // ============================================================================
 // DuraGrit Vitrified — 300 DPI Thermal Foil Label & Serialized Batch Exporter
@@ -247,12 +281,38 @@ export async function exportThermal40x40Pdf(batchOrTokens: any, metaFallback?: a
   });
 
   const qrLib = (QRCode as any)?.default || QRCode;
+  const useBlueTemplate = isNewBlueStickerBatch(meta);
+  const templateDataUrl = useBlueTemplate ? await getStickerTemplateDataUrl() : null;
+  const batchLabel = formatStickerBatchLabel(meta);
 
   for (let i = 0; i < tokens.length; i++) {
     if (i > 0) {
       doc.addPage([40, 40], 'portrait');
     }
     const tok = tokens[i];
+
+    if (useBlueTemplate && templateDataUrl) {
+      doc.addImage(templateDataUrl, 'JPEG', 0, 0, 40, 40);
+
+      try {
+        if (qrLib && typeof qrLib.toDataURL === 'function') {
+          const qrDataUrl = await qrLib.toDataURL(tok.verification_url, {
+            width: 360,
+            margin: 1,
+            errorCorrectionLevel: 'M',
+            color: { dark: '#000000', light: '#FFFFFF' },
+          });
+          doc.addImage(qrDataUrl, 'PNG', 22.1, 13.4, 13.0, 13.0);
+        }
+      } catch (_) {}
+
+      doc.setTextColor(15, 25, 42);
+      doc.setFont('helvetica', 'bold');
+      const fontSize = batchLabel.length > 44 ? 3.8 : batchLabel.length > 34 ? 4.4 : 5.0;
+      doc.setFontSize(fontSize);
+      doc.text(batchLabel, 20, 31.0, { align: 'center', maxWidth: 36.5 });
+      continue;
+    }
 
     doc.setFillColor(255, 255, 255);
     doc.rect(0, 0, 40, 40, 'F');
@@ -327,6 +387,13 @@ export async function exportThermal40x40SvgSheet(batchOrTokens: any, metaFallbac
   const sheetHeight = rows * cardPx + (rows + 1) * gapPx + 90;
 
   const cardElements: string[] = [];
+  const useBlueTemplate = isNewBlueStickerBatch(meta);
+  const templateDataUrl = useBlueTemplate ? await getStickerTemplateDataUrl() : null;
+  const batchLabel = formatStickerBatchLabel(meta)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const svgFontSize = batchLabel.length > 44 ? 13 : batchLabel.length > 34 ? 15 : 17;
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
@@ -340,7 +407,8 @@ export async function exportThermal40x40SvgSheet(batchOrTokens: any, metaFallbac
       if (qrLib && typeof qrLib.toString === 'function') {
         const rawSvg = await qrLib.toString(tok.verification_url, {
           type: 'svg',
-          margin: 0,
+          margin: useBlueTemplate ? 1 : 0,
+          errorCorrectionLevel: 'M',
           color: { dark: '#000000', light: '#FFFFFF' },
         });
         const pathMatch = rawSvg.match(/<path[^>]*d="([^"]+)"[^>]*stroke="#000000"[^>]*\/>/i) ||
@@ -348,10 +416,24 @@ export async function exportThermal40x40SvgSheet(batchOrTokens: any, metaFallbac
         const viewBoxMatch = rawSvg.match(/viewBox="([^"]+)"/i);
         const vb = viewBoxMatch ? viewBoxMatch[1] : '0 0 33 33';
         if (pathMatch) {
-          qrSvgPath = `<svg x="116" y="106" width="240" height="240" viewBox="${vb}"><rect width="100%" height="100%" fill="#FFFFFF"/><path d="${pathMatch[1]}" stroke="#000000" stroke-width="1" fill="none"/></svg>`;
+          const qrX = useBlueTemplate ? 261 : 116;
+          const qrY = useBlueTemplate ? 158 : 106;
+          const qrSize = useBlueTemplate ? 154 : 240;
+          qrSvgPath = `<svg x="${qrX}" y="${qrY}" width="${qrSize}" height="${qrSize}" viewBox="${vb}"><rect width="100%" height="100%" fill="#FFFFFF"/><path d="${pathMatch[1]}" stroke="#000000" stroke-width="1" fill="none"/></svg>`;
         }
       }
     } catch (_) {}
+
+    if (useBlueTemplate && templateDataUrl) {
+      cardElements.push(`
+        <g transform="translate(${x}, ${y})">
+          <image href="${templateDataUrl}" x="0" y="0" width="472" height="472" preserveAspectRatio="none"/>
+          ${qrSvgPath}
+          <text x="236" y="366" font-family="Arial, sans-serif" font-size="${svgFontSize}" font-weight="bold" fill="#0F192A" text-anchor="middle">${batchLabel}</text>
+        </g>
+      `);
+      continue;
+    }
 
     cardElements.push(`
       <g transform="translate(${x}, ${y})">
