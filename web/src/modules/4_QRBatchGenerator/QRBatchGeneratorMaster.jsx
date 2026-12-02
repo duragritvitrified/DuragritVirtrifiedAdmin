@@ -11,6 +11,7 @@ import {
   exportSerializedBatchManifestCsv,
   isNewBlueStickerBatch,
   formatStickerBatchLabel,
+  getStickerTemplateDataUrl,
 } from '../../utils/thermalPrintExport';
 import qrStickerTemplateUrl from '../../assets/qr-sticker-template.jpg';
 import {
@@ -372,6 +373,9 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
     showToast(`Generating crisp vector print run for all ${allTokens.length} stickers...`);
 
     const qrLib = QRCode?.default || QRCode;
+    const useBlue = isNewBlueStickerBatch(targetBatch);
+    const templateDataUrl = useBlue ? await getStickerTemplateDataUrl() : null;
+    const batchLabel = formatStickerBatchLabel(targetBatch);
 
     // Generate inline SVG QR codes for all tokens in parallel chunks of 50
     const svgMap = [];
@@ -383,7 +387,7 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
           const url = t.qrPayloadUrl || `https://verify.duragritvitrified.com/qr/${t.serialKey}`;
           try {
             if (qrLib && typeof qrLib.toString === 'function') {
-              return await qrLib.toString(url, { type: 'svg', margin: 0 });
+              return await qrLib.toString(url, { type: 'svg', margin: useBlue ? 1 : 0, errorCorrectionLevel: 'M' });
             }
           } catch (_) {}
           return '';
@@ -405,6 +409,15 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
           ? svgContent
           : `<img src="${liveQrDataUrl}" class="qr-img" alt="QR" />`;
 
+        if (useBlue && templateDataUrl) {
+          return `
+          <div class="sticker-new">
+            <img src="${templateDataUrl}" class="tpl-bg" alt="Sticker" />
+            <div class="qr-box-new">${qrDisplay}</div>
+            <div class="label-new">${batchLabel}</div>
+          </div>`;
+        }
+
         return `
         <div class="sticker">
           <div class="sticker-header">DURAGRIT VITRIFIED</div>
@@ -422,7 +435,7 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
           <title>DuraGrit_${targetBatch.batchId}_All_${allTokens.length}</title>
           <style>
             @page { size: A4 portrait; margin: 8mm; }
-            * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+            * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             body { background: #fff; color: #1C1917; padding: 10px; }
             .header-banner { margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1.5px solid #E7E5E0; display: flex; justify-content: space-between; font-size: 11px; }
             .header-banner strong { font-size: 13px; color: #A62C11; }
@@ -434,6 +447,11 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
             .qr-img { width: 25mm; height: 25mm; display: block; }
             .serial-key { font-family: monospace; font-size: 7px; font-weight: 800; color: #1C1917; }
             .cashback-badge { font-size: 6px; font-weight: 700; color: #C84826; }
+            .sticker-new { width: 44mm; height: 44mm; position: relative; overflow: hidden; border: 0.4px solid #CBD5E1; border-radius: 3px; page-break-inside: avoid; background: #fff; }
+            .tpl-bg { width: 100%; height: 100%; object-fit: cover; display: block; }
+            .qr-box-new { position: absolute; left: 55.2%; top: 33.5%; width: 32.6%; height: 32.6%; background: #fff; display: flex; align-items: center; justify-content: center; }
+            .qr-box-new svg { width: 100%; height: 100%; display: block; }
+            .label-new { position: absolute; left: 4%; right: 4%; top: 73.2%; height: 6.8%; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 5.5px; font-weight: 700; color: #0F192A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             @media print { .no-print { display: none !important; } }
           </style>
         </head>
@@ -461,6 +479,9 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
 
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const qrLib = QRCode?.default || QRCode;
+      const useBlue = isNewBlueStickerBatch(targetBatch);
+      const templateDataUrl = useBlue ? await getStickerTemplateDataUrl() : null;
+      const batchLabel = formatStickerBatchLabel(targetBatch);
 
       // Pre-generate QR data URLs in parallel chunks of 50
       const qrDataUrls = new Array(allTokens.length);
@@ -472,7 +493,7 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
             const url = tok.qrPayloadUrl || `https://verify.duragritvitrified.com/qr/${tok.serialKey}`;
             try {
               if (qrLib && typeof qrLib.toDataURL === 'function') {
-                return await qrLib.toDataURL(url, { width: 120, margin: 0, errorCorrectionLevel: 'M' });
+                return await qrLib.toDataURL(url, { width: useBlue ? 240 : 120, margin: useBlue ? 1 : 0, errorCorrectionLevel: 'M' });
               }
             } catch (_) {}
             return null;
@@ -485,14 +506,14 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
 
       let currentY = 34;
       const stickerW = 42;
-      const stickerH = 40;
+      const stickerH = useBlue ? 42 : 40;
       const gapX = 4;
       const gapY = 4;
       let colIndex = 0;
       let pageNum = 1;
 
       const renderHeader = (p) => {
-        doc.setFillColor(200, 72, 38);
+        doc.setFillColor(useBlue ? 10 : 200, useBlue ? 58 : 72, useBlue ? 158 : 38);
         doc.rect(0, 0, 210, 26, 'F');
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(16);
@@ -520,34 +541,57 @@ export function QRBatchGeneratorMaster({ onNavigateCatalog }) {
           colIndex = 0;
         }
         const currentX = 15 + colIndex * (stickerW + gapX);
-        doc.setDrawColor(28, 25, 23);
-        doc.setLineWidth(0.3);
-        doc.roundedRect(currentX, currentY, stickerW, stickerH, 1.5, 1.5, 'S');
-
-        doc.setFillColor(200, 72, 38);
-        doc.roundedRect(currentX + 1, currentY + 1, stickerW - 2, 4.2, 0.8, 0.8, 'F');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(5.5);
-        doc.setTextColor(255, 255, 255);
-        doc.text('DURAGRIT VITRIFIED', currentX + stickerW / 2, currentY + 3.9, { align: 'center' });
-
         const tokQr = qrDataUrls[i];
-        if (tokQr && tokQr.startsWith('data:image/')) {
-          doc.addImage(tokQr, 'PNG', currentX + (stickerW - 22) / 2, currentY + 6.2, 22, 22);
+
+        if (useBlue && templateDataUrl) {
+          doc.addImage(templateDataUrl, 'JPEG', currentX, currentY, stickerW, stickerH);
+          if (tokQr && tokQr.startsWith('data:image/')) {
+            doc.addImage(
+              tokQr,
+              'PNG',
+              currentX + stickerW * 0.552,
+              currentY + stickerH * 0.335,
+              stickerW * 0.326,
+              stickerH * 0.326
+            );
+          }
+          doc.setTextColor(15, 25, 42);
+          doc.setFont('helvetica', 'bold');
+          const fontSize = batchLabel.length > 44 ? 3.8 : batchLabel.length > 34 ? 4.4 : 5.0;
+          doc.setFontSize(fontSize);
+          doc.text(batchLabel, currentX + stickerW / 2, currentY + stickerH * 0.775, {
+            align: 'center',
+            maxWidth: stickerW - 3.5,
+          });
         } else {
-          doc.setDrawColor(200, 72, 38);
-          doc.rect(currentX + (stickerW - 22) / 2, currentY + 6.2, 22, 22, 'S');
+          doc.setDrawColor(28, 25, 23);
+          doc.setLineWidth(0.3);
+          doc.roundedRect(currentX, currentY, stickerW, stickerH, 1.5, 1.5, 'S');
+
+          doc.setFillColor(200, 72, 38);
+          doc.roundedRect(currentX + 1, currentY + 1, stickerW - 2, 4.2, 0.8, 0.8, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(5.5);
+          doc.setTextColor(255, 255, 255);
+          doc.text('DURAGRIT VITRIFIED', currentX + stickerW / 2, currentY + 3.9, { align: 'center' });
+
+          if (tokQr && tokQr.startsWith('data:image/')) {
+            doc.addImage(tokQr, 'PNG', currentX + (stickerW - 22) / 2, currentY + 6.2, 22, 22);
+          } else {
+            doc.setDrawColor(200, 72, 38);
+            doc.rect(currentX + (stickerW - 22) / 2, currentY + 6.2, 22, 22, 'S');
+          }
+
+          doc.setFont('courier', 'bold');
+          doc.setFontSize(5.8);
+          doc.setTextColor(28, 25, 23);
+          doc.text(tok.serialKey, currentX + stickerW / 2, currentY + 32, { align: 'center' });
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(4.8);
+          doc.setTextColor(166, 44, 17);
+          doc.text(`AUTHENTIC PRODUCT`, currentX + stickerW / 2, currentY + 36.5, { align: 'center' });
         }
-
-        doc.setFont('courier', 'bold');
-        doc.setFontSize(5.8);
-        doc.setTextColor(28, 25, 23);
-        doc.text(tok.serialKey, currentX + stickerW / 2, currentY + 32, { align: 'center' });
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(4.8);
-        doc.setTextColor(166, 44, 17);
-        doc.text(`AUTHENTIC PRODUCT`, currentX + stickerW / 2, currentY + 36.5, { align: 'center' });
 
         colIndex++;
         if (colIndex >= 4) {

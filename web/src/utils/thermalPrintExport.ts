@@ -4,7 +4,7 @@ import { jsPDF } from 'jspdf';
 import qrStickerTemplateUrl from '../assets/qr-sticker-template.jpg';
 
 let cachedTemplateDataUrl: string | null = null;
-async function getStickerTemplateDataUrl(): Promise<string | null> {
+export async function getStickerTemplateDataUrl(): Promise<string | null> {
   if (cachedTemplateDataUrl) return cachedTemplateDataUrl;
   try {
     const res = await fetch(qrStickerTemplateUrl);
