@@ -527,7 +527,9 @@ function slimForNetworkSync(val) {
   }
   if (typeof val === 'object') {
     const out = {};
+    const hasImgUrl = typeof val.imageUrl === 'string' && val.imageUrl.length > 0;
     for (const [k, v] of Object.entries(val)) {
+      if (hasImgUrl && (k === 'image' || k === 'packRender')) continue;
       if ((k === 'tokens' || k === 'codes') && Array.isArray(v) && v.length > 25) {
         const scanned = v.filter((t) => t && t.isScanned);
         out[k] = scanned.length > 0 ? scanned : v.slice(0, 10);
@@ -1226,6 +1228,11 @@ export const DataProvider = ({ children }) => {
                   const sCode = String(s.skuCode || s.id || '').toUpperCase();
                   if (sCode && s.name && !deletedSet.has(sCode) && !deletedSet.has(String(s.id || '').toUpperCase())) {
                     const existing = skuMap.get(sCode) || {};
+                    const existingTs = Number(existing.updatedAt || 0);
+                    const snapTs = Number(s.updatedAt || 0);
+                    if (existing.skuCode && existingTs > snapTs) {
+                      return;
+                    }
                     const fallbackImg = sCode.includes('555') ? '/assets/sku-dta-555.png' : '/assets/sku-da-777.png';
                     const img = s.imageUrl || existing.imageUrl || fallbackImg;
                     skuMap.set(sCode, { ...existing, ...s, imageUrl: img, image: img, packRender: img });
@@ -2001,6 +2008,9 @@ export const DataProvider = ({ children }) => {
       if (s.id === skuIdOrCode || s.skuCode === skuIdOrCode || s.supabaseId === skuIdOrCode) {
         const mrp = Number(updates.mrp ?? s.mrp ?? 0);
         const cashbackAmount = Number(updates.cashbackAmount ?? updates.cashbackReward ?? s.cashbackAmount ?? 0);
+        const nextImg = updates.imageUrl !== undefined
+          ? updates.imageUrl
+          : (updates.image ?? updates.packRender ?? s.imageUrl ?? s.image ?? s.packRender ?? '');
         targetSku = {
           ...s,
           ...updates,
@@ -2011,6 +2021,9 @@ export const DataProvider = ({ children }) => {
           rewardPoints: Number(updates.rewardPoints ?? cashbackAmount * 4),
           packSize: updates.packSize || updates.packWeight || s.packSize,
           packWeight: updates.packWeight || updates.packSize || s.packWeight,
+          imageUrl: nextImg,
+          image: nextImg,
+          packRender: nextImg,
           isActive: (updates.status || s.status) !== 'Discontinued',
           updatedAt: nowTs,
         };
@@ -2021,13 +2034,14 @@ export const DataProvider = ({ children }) => {
     skusRef.current = updatedSkus;
     setSkus(updatedSkus);
     pushDevSync({ skus: updatedSkus });
-    await pushSkusToSupabase(updatedSkus);
 
     if (SB_ONLINE && targetSku) {
+      const uiForDb = slimForNetworkSync(targetSku);
       const dbUpdate = {
+        sku_code: targetSku.skuCode,
         name: targetSku.name,
         category: toDbProductCategory(targetSku.category),
-        pack_weight: targetSku.packSize,
+        pack_weight: String(targetSku.packSize || '20 kg').slice(0, 48),
         base_mrp: Math.max(1, Number(targetSku.mrp || 1)),
         cashback_reward: Math.min(500, Math.max(10, Number(targetSku.cashbackAmount || 10))),
         is_active: targetSku.isActive,
@@ -2036,16 +2050,22 @@ export const DataProvider = ({ children }) => {
           dealer: Number(targetSku.dealerPrice || 0),
           contractor: Number(targetSku.contractorPrice || 0),
           retail: Number(targetSku.mrp || 0),
-          _ui: targetSku,
+          _ui: uiForDb,
         },
         updated_at: new Date().toISOString(),
       };
-      const query = targetSku.supabaseId
-        ? supabase.from('products').update(dbUpdate).eq('id', targetSku.supabaseId)
-        : supabase.from('products').update(dbUpdate).eq('sku_code', targetSku.skuCode);
-      const { error } = await query;
+      const isUuid = typeof targetSku.supabaseId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetSku.supabaseId);
+      let { data: updatedRows, error } = await (isUuid
+        ? supabase.from('products').update(dbUpdate).eq('id', targetSku.supabaseId).select('id')
+        : supabase.from('products').update(dbUpdate).eq('sku_code', targetSku.skuCode).select('id'));
+      if (!error && (!updatedRows || updatedRows.length === 0)) {
+        const upRes = await supabase.from('products').upsert(dbUpdate, { onConflict: 'sku_code' }).select('id');
+        error = upRes.error;
+      }
       if (error) handleSbError('updateSKU', error);
     }
+
+    await pushSkusToSupabase(updatedSkus);
 
     return { success: true, sku: targetSku };
   }, [handleSbError, pushDevSync, pushSkusToSupabase]);

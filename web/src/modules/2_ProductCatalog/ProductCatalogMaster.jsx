@@ -92,7 +92,10 @@ export function ProductCatalogMaster({ onNavigateQR }) {
             ctx.drawImage(img, 0, 0, w, h);
             let compressed = canvas.toDataURL('image/webp', 0.72);
             if (!compressed || compressed.length > 40000) {
-              compressed = canvas.toDataURL('image/jpeg', 0.68);
+              for (const q of [0.68, 0.56, 0.44, 0.34]) {
+                compressed = canvas.toDataURL('image/jpeg', q);
+                if (compressed.length <= 40000) break;
+              }
             }
             setFormData((prev) => ({
               ...prev,
@@ -145,6 +148,10 @@ export function ProductCatalogMaster({ onNavigateQR }) {
     'Polymer Modified Grout',
     'Liquid Bonding Agent',
     'Waterproofing Slurry',
+    'Bath Fitting',
+    'Sink',
+    'Sanitary Ware',
+    'Tiles',
   ];
 
   const handleOpenAdd = () => {
@@ -869,6 +876,10 @@ export function ProductCatalogMaster({ onNavigateQR }) {
                       <option value="Polymer Modified Grout">Polymer Modified Grout</option>
                       <option value="Liquid Bonding Agent">Liquid Bonding Agent</option>
                       <option value="Waterproofing Slurry">Waterproofing Slurry</option>
+                      <option value="Bath Fitting">Bath Fitting</option>
+                      <option value="Sink">Sink</option>
+                      <option value="Sanitary Ware">Sanitary Ware</option>
+                      <option value="Tiles">Tiles</option>
                     </select>
                   </div>
 

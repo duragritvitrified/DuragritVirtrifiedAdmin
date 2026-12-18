@@ -27,7 +27,9 @@ function slimSyncPayload(val) {
   }
   if (typeof val === 'object') {
     const out = {};
+    const hasImgUrl = typeof val.imageUrl === 'string' && val.imageUrl.length > 0;
     for (const [k, v] of Object.entries(val)) {
+      if (hasImgUrl && (k === 'image' || k === 'packRender')) continue;
       if ((k === 'tokens' || k === 'codes') && Array.isArray(v) && v.length > 25) {
         const scanned = v.filter((t) => t && t.isScanned);
         out[k] = scanned.length > 0 ? scanned : v.slice(0, 10);
